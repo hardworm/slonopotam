@@ -4,9 +4,17 @@ on:
     branches: [main]
   pull_request:
 
+permissions:
+  contents: read
+  issues: write
+
 jobs:
   build-linux:
     runs-on: ubuntu-latest
+    env:
+      # runners have no usable FUSE; linuxdeploy/appimagetool are AppImages
+      # themselves and must run extracted
+      APPIMAGE_EXTRACT_AND_RUN: "1"
     steps:
       - uses: actions/checkout@v6
       - name: Install system dependencies
@@ -21,18 +29,25 @@ jobs:
           targets: x86_64-unknown-linux-gnu
       - name: Cache cargo
         uses: Swatinem/rust-cache@v2
+      - name: Cache tauri-cli
+        id: tauricli
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/bin/tauri
+            ~/.cargo/bin/cargo-tauri
+          key: tauri-cli-2.13-linux
       - name: Install tauri-cli
+        if: steps.tauricli.outputs.cache-hit != 'true'
         run: cargo install tauri-cli --version "^2.13" --locked
       - name: Build deb
         run: cargo tauri build --bundles deb
       - name: Build AppImage
         # tauri-cli 2.13 calls linuxdeploy with the legacy `--plugin appimage`
         # flag and fails after the AppDir is fully prepared; finish the
-        # linuxdeploy step manually (same workaround as local builds).
-        # APPIMAGE_EXTRACT_AND_RUN=1: runners have no usable FUSE, and the
-        # appimagetool that linuxdeploy spawns is itself an AppImage.
-        env:
-          APPIMAGE_EXTRACT_AND_RUN: "1"
+        # linuxdeploy step manually (same workaround as local builds). If the
+        # manual linuxdeploy also fails, try appimagetool on the prepared
+        # AppDir directly (bypasses the linuxdeploy layer entirely).
         run: |
           cargo tauri build --bundles appimage 2>&1 | tail -n 5 || true
           test -d src-tauri/target/release/bundle/appimage/Slonopotam.AppDir
@@ -43,12 +58,48 @@ jobs:
             ./tools/linuxdeploy-*-x86_64.AppImage --appimage-extract-and-run \
             --appdir Slonopotam.AppDir --output appimage > /tmp/lde.log 2>&1
           rc=$?
-          tail -n 25 /tmp/lde.log
+          tail -n 30 /tmp/lde.log
           if [ $rc -ne 0 ]; then
-            msg=$(grep -iE "error|fail" /tmp/lde.log | tail -n 4 | tr '\n' ' | ' | tr '%' '#' | cut -c1-400)
-            echo "::error::linuxdeploy exit=$rc :: $msg"
-            exit $rc
+            echo "::notice::linuxdeploy failed (rc=$rc) — retrying with appimagetool directly"
+            curl -fsSL -o appimagetool.AppImage \
+              https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
+            chmod +x appimagetool.AppImage
+            ARCH=x86_64 ./appimagetool.AppImage Slonopotam.AppDir > /tmp/at.log 2>&1
+            rc2=$?
+            tail -n 30 /tmp/at.log
+            if [ $rc2 -ne 0 ]; then
+              echo "::error::both linuxdeploy (rc=$rc) and appimagetool (rc=$rc2) failed"
+              exit 1
+            fi
           fi
+      - name: Upload failure logs
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: linux-failure-logs
+          path: /tmp/lde.log
+          if-no-files-found: ignore
+      - name: Report failure as issue (public-readable diagnosis)
+        if: failure()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          sha=$(git rev-parse --short HEAD)
+          {
+            echo "Auto-report from CI run $GITHUB_RUN_ID (sha $sha)."
+            echo "Run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+            echo '```'
+            tail -n 120 /tmp/lde.log 2>/dev/null || echo "(no lde.log)"
+            echo '```'
+            if [ -f /tmp/at.log ]; then
+              echo '```'
+              tail -n 120 /tmp/at.log
+              echo '```'
+            fi
+          } > /tmp/body.md
+          gh issue create --repo "$GITHUB_REPOSITORY" \
+            --title "CI linux: AppImage build failed at $sha" \
+            --body-file /tmp/body.md || true
       - uses: actions/upload-artifact@v7
         with:
           name: slonopotam-linux
