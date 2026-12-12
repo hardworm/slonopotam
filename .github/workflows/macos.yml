@@ -12,13 +12,16 @@ jobs:
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
         with:
-          targets: x86_64-apple-darwin, aarch64-apple-darwin
+          targets: aarch64-apple-darwin
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+      - name: Install tauri-cli
+        run: cargo install tauri-cli --version "2.13" --locked
       - name: Tauri build (app + dmg)
-        run: |
-          cargo tauri build --bundles app,dmg
+        run: cargo tauri build --bundles app,dmg
       - uses: actions/upload-artifact@v7
         with:
           name: slonopotam-macos
           path: |
-            src-tauri/target/release/bundle/app/*.app
+            src-tauri/target/release/bundle/macos/*.app
             src-tauri/target/release/bundle/dmg/*.dmg

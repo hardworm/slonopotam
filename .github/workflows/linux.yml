@@ -7,18 +7,36 @@ on:
 jobs:
   build-linux:
     runs-on: ubuntu-latest
-    container:
-      image: ghcr.io/flathub-infra/flatpak-github-actions:gnome-50
-      options: --privileged
     steps:
       - uses: actions/checkout@v6
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libwebkit2gtk-4.1-dev build-essential curl wget file \
+            libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
         with:
           targets: x86_64-unknown-linux-gnu
-      - name: Tauri build (AppImage + deb)
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+      - name: Install tauri-cli
+        run: cargo install tauri-cli --version "2.13" --locked
+      - name: Build deb
+        run: cargo tauri build --bundles deb
+      - name: Build AppImage
+        # tauri-cli 2.13 calls linuxdeploy with the legacy `--plugin appimage`
+        # flag and fails after the AppDir is fully prepared; finish the
+        # linuxdeploy step manually (same workaround as local builds).
         run: |
-          cargo tauri build --bundles appimage,deb
+          cargo tauri build --bundles appimage || true
+          test -d src-tauri/target/release/bundle/appimage/Slonopotam.AppDir
+          test -x src-tauri/target/release/bundle/appimage/usr/bin/slonopotam
+          cd src-tauri/target/release/bundle/appimage
+          PATH="$PWD/tools:$PATH" ARCH=x86_64 \
+            ./tools/linuxdeploy-*-x86_64.AppImage --appimage-extract-and-run \
+            --appdir Slonopotam.AppDir --output appimage
       - uses: actions/upload-artifact@v7
         with:
           name: slonopotam-linux
