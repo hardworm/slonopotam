@@ -34,13 +34,21 @@ jobs:
         env:
           APPIMAGE_EXTRACT_AND_RUN: "1"
         run: |
-          cargo tauri build --bundles appimage || true
+          cargo tauri build --bundles appimage 2>&1 | tail -n 5 || true
           test -d src-tauri/target/release/bundle/appimage/Slonopotam.AppDir
           test -x src-tauri/target/release/bundle/appimage/Slonopotam.AppDir/usr/bin/slonopotam
           cd src-tauri/target/release/bundle/appimage
+          set +e
           PATH="$PWD/tools:$PATH" ARCH=x86_64 \
             ./tools/linuxdeploy-*-x86_64.AppImage --appimage-extract-and-run \
-            --appdir Slonopotam.AppDir --output appimage
+            --appdir Slonopotam.AppDir --output appimage > /tmp/lde.log 2>&1
+          rc=$?
+          tail -n 25 /tmp/lde.log
+          if [ $rc -ne 0 ]; then
+            msg=$(grep -iE "error|fail" /tmp/lde.log | tail -n 4 | tr '\n' ' | ' | tr '%' '#' | cut -c1-400)
+            echo "::error::linuxdeploy exit=$rc :: $msg"
+            exit $rc
+          fi
       - uses: actions/upload-artifact@v7
         with:
           name: slonopotam-linux
