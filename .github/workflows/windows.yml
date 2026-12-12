@@ -16,7 +16,7 @@ jobs:
       - name: Cache cargo
         uses: Swatinem/rust-cache@v2
       - name: Install tauri-cli
-        run: cargo install tauri-cli --version "2.13" --locked
+        run: cargo install tauri-cli --version "^2.13" --locked
       - name: Tauri build (MSI)
         run: cargo tauri build --bundles msi
       - uses: actions/upload-artifact@v7
