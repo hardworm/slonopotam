@@ -32,7 +32,7 @@ jobs:
         run: |
           cargo tauri build --bundles appimage || true
           test -d src-tauri/target/release/bundle/appimage/Slonopotam.AppDir
-          test -x src-tauri/target/release/bundle/appimage/usr/bin/slonopotam
+          test -x src-tauri/target/release/bundle/appimage/Slonopotam.AppDir/usr/bin/slonopotam
           cd src-tauri/target/release/bundle/appimage
           PATH="$PWD/tools:$PATH" ARCH=x86_64 \
             ./tools/linuxdeploy-*-x86_64.AppImage --appimage-extract-and-run \
