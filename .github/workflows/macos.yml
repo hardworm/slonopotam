@@ -23,5 +23,5 @@ jobs:
         with:
           name: slonopotam-macos
           path: |
-            src-tauri/target/release/bundle/macos/*.app
-            src-tauri/target/release/bundle/dmg/*.dmg
+            target/release/bundle/macos/*.app
+            target/release/bundle/dmg/*.dmg

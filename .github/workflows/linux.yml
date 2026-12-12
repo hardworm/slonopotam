@@ -12,8 +12,8 @@ jobs:
   build-linux:
     runs-on: ubuntu-latest
     env:
-      # runners have no usable FUSE; linuxdeploy/appimagetool are AppImages
-      # themselves and must run extracted
+      # runners' FUSE is unreliable; linuxdeploy/appimagetool are AppImages
+      # themselves and can run extracted instead of mounted
       APPIMAGE_EXTRACT_AND_RUN: "1"
     steps:
       - uses: actions/checkout@v6
@@ -40,49 +40,20 @@ jobs:
       - name: Install tauri-cli
         if: steps.tauricli.outputs.cache-hit != 'true'
         run: cargo install tauri-cli --version "^2.13" --locked
-      - name: Build deb
-        run: cargo tauri build --bundles deb
-      - name: Build AppImage
-        # tauri-cli 2.13 calls linuxdeploy with the legacy `--plugin appimage`
-        # flag and fails after the AppDir is fully prepared; finish the
-        # linuxdeploy step manually (same workaround as local builds). If the
-        # manual linuxdeploy also fails, try appimagetool on the prepared
-        # AppDir directly (bypasses the linuxdeploy layer entirely).
-        # Full transcript goes to /tmp/step.log (the report step files it
-        # into an issue when the build fails).
+      - name: Build deb + AppImage
+        # NB: the workspace root is the repo root, so cargo puts everything
+        # under target/ (NOT src-tauri/target/). On CI the stock tauri-cli
+        # AppImage bundling works; the manual linuxdeploy workaround is only
+        # needed on some local setups.
+        # Full transcript goes to /tmp/step.log (posted to an issue on failure).
         run: |
           set +e
           exec > >(tee /tmp/step.log) 2>&1
-          BUNDLE=src-tauri/target/release/bundle/appimage
-          cargo tauri build --bundles appimage
-          echo "== cargo tauri exit=$? =="
-          echo "== $BUNDLE listing =="
-          ls -la "$BUNDLE" "$BUNDLE/tools" 2>/dev/null
-          if [ ! -x "$BUNDLE/Slonopotam.AppDir/usr/bin/slonopotam" ]; then
-            echo "FATAL: AppDir not prepared by tauri (no usr/bin/slonopotam)"
-            exit 1
-          fi
-          cd "$BUNDLE" || exit 1
-          PATH="$PWD/tools:$PATH" ARCH=x86_64 \
-            ./tools/linuxdeploy-*-x86_64.AppImage --appimage-extract-and-run \
-            --appdir Slonopotam.AppDir --output appimage
-          rc=${PIPESTATUS[0]:-$?}
-          echo "== linuxdeploy exit=$rc =="
-          if [ $rc -ne 0 ]; then
-            echo "::notice::linuxdeploy failed (rc=$rc) — retrying with appimagetool directly"
-            curl -fsSL -o appimagetool.AppImage \
-              https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
-            echo "== appimagetool download exit=$? =="
-            chmod +x appimagetool.AppImage
-            ARCH=x86_64 ./appimagetool.AppImage Slonopotam.AppDir
-            rc2=$?
-            echo "== appimagetool exit=$rc2 =="
-            if [ $rc2 -ne 0 ]; then
-              echo "::error::both linuxdeploy (rc=$rc) and appimagetool (rc=$rc2) failed"
-              exit 1
-            fi
-          fi
-          ls -la *.AppImage || { echo "FATAL: no AppImage produced"; exit 1; }
+          cargo tauri build --bundles deb,appimage
+          rc=$?
+          echo "== cargo tauri exit=$rc =="
+          ls -la target/release/bundle/appimage target/release/bundle/deb 2>/dev/null
+          exit $rc
       - name: Upload failure log
         if: failure()
         uses: actions/upload-artifact@v7
@@ -116,5 +87,5 @@ jobs:
         with:
           name: slonopotam-linux
           path: |
-            src-tauri/target/release/bundle/appimage/*.AppImage
-            src-tauri/target/release/bundle/deb/*.deb
+            target/release/bundle/appimage/*.AppImage
+            target/release/bundle/deb/*.deb
