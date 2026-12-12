@@ -29,6 +29,10 @@ jobs:
         # tauri-cli 2.13 calls linuxdeploy with the legacy `--plugin appimage`
         # flag and fails after the AppDir is fully prepared; finish the
         # linuxdeploy step manually (same workaround as local builds).
+        # APPIMAGE_EXTRACT_AND_RUN=1: runners have no usable FUSE, and the
+        # appimagetool that linuxdeploy spawns is itself an AppImage.
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: "1"
         run: |
           cargo tauri build --bundles appimage || true
           test -d src-tauri/target/release/bundle/appimage/Slonopotam.AppDir
