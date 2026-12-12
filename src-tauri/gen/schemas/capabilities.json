@@ -1,0 +1,1 @@
+{"default":{"identifier":"default","description":"Default capability for the main window: core IPC + opening external links.","local":true,"windows":["main"],"permissions":["core:default","opener:default","notification:default"]}}

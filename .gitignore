@@ -1,0 +1,13 @@
+# Build artifacts
+/target
+/src-tauri/target
+/Slonopotam_*.exe
+*.AppImage
+*.deb
+
+# IDE
+/.idea
+
+# Runtime data (never commit)
+*.private.json
+*.log

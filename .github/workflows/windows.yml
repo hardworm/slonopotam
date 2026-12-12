@@ -1,0 +1,22 @@
+name: Windows (MSI)
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v6
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+      - name: Tauri build (MSI)
+        run: |
+          cargo tauri build --bundles msi
+      - uses: actions/upload-artifact@v7
+        with:
+          name: slonopotam-windows
+          path: src-tauri/target/release/bundle/msi/*.msi
