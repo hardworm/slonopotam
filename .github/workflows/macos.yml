@@ -3,6 +3,17 @@ on:
   push:
     branches: [main]
   pull_request:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Existing release tag to attach builds to (empty = artifacts only)'
+        required: false
+        default: ''
+
+permissions:
+  contents: write
 
 jobs:
   build-macos:
@@ -25,3 +36,12 @@ jobs:
           path: |
             target/release/bundle/macos/*.app
             target/release/bundle/dmg/*.dmg
+      - name: Attach to release
+        if: github.event_name == 'release' || github.event.inputs.release_tag
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.event.release.tag_name || github.event.inputs.release_tag }}
+        run: |
+          cd target/release/bundle
+          zip -r -y /tmp/Slonopotam.app.zip macos/*.app
+          gh release upload "$TAG" dmg/*.dmg /tmp/Slonopotam.app.zip --clobber

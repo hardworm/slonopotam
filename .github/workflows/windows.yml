@@ -3,6 +3,17 @@ on:
   push:
     branches: [main]
   pull_request:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Existing release tag to attach builds to (empty = artifacts only)'
+        required: false
+        default: ''
+
+permissions:
+  contents: write
 
 jobs:
   build-windows:
@@ -23,3 +34,10 @@ jobs:
         with:
           name: slonopotam-windows
           path: target/release/bundle/msi/*.msi
+      - name: Attach to release
+        if: github.event_name == 'release' || github.event.inputs.release_tag
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.event.release.tag_name || github.event.inputs.release_tag }}
+        run: gh release upload "$TAG" target/release/bundle/msi/*.msi --clobber
