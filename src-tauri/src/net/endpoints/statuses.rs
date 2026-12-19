@@ -46,6 +46,12 @@ pub async fn create(http: &reqwest::Client, acc: &StoredAccount, params: &NewSta
     if let Some(l) = params.language.as_deref().filter(|l| !l.is_empty()) {
         form.push(("language", l.to_string()));
     }
+    // Attachments uploaded earlier via `POST /api/v1/media`.
+    if let Some(ids) = &params.media_ids {
+        for id in ids {
+            form.push(("media_ids[]", id.clone()));
+        }
+    }
     net::send_json::<Status>(http, acc, "/api/v1/statuses", &form).await
 }
 

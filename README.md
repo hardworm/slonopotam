@@ -15,7 +15,8 @@ libadwaita-style UI. The full design lives in
 - Notifications tab with unread badge and mark-read
 - **Thread view as a real reply tree** — every answer sits under its parent,
   indented per depth
-- Composer: CW, visibility, reply context, optimistic actions
+- Composer: CW, visibility, reply context, **media attachments** (upload
+  images/video/audio with alt text), optimistic actions
   (favourite/boost/bookmark)
 - Profiles: follow/unfollow/request state machine, mute/block, posts
 - Search: accounts / posts / hashtags

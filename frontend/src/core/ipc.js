@@ -41,6 +41,13 @@ export const ipc = {
   statusReact: (id, name, on) => call('status_react', { id, name, on }),
   pollVote: (pollId, choices) => call('poll_vote', { pollId, choices }),
 
+  // media (composer attachments). Picking goes through the native dialog
+  // plugin; uploading/alt-text go through our own commands (Rust reads the
+  // file — bytes never cross IPC).
+  mediaPick: (options) => call('plugin:dialog|open', { options }),
+  mediaUpload: (path, description) => call('media_upload', { path, description: description ?? null }),
+  mediaUpdate: (id, description) => call('media_update', { id, description }),
+
   // notifications
   notificationsFetch: (url) => call('notifications_fetch', { url: url ?? null }),
   notificationsMarkRead: (lastReadId) => call('notifications_mark_read', { lastReadId }),

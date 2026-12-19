@@ -69,7 +69,7 @@ slonopotam/
         ├── net/
         │   ├── mod.rs                # reqwest-хелперы: Bearer, Link-header, типизация ошибок
         │   └── endpoints/            # по домену: timelines, statuses, accounts,
-        │                             # notifications, search, instance
+        │                             # notifications, search, instance, media
         ├── streams/
         │   ├── hub.rs                # один WS на topic, keepalive 30с, backoff 1→6с,
         │   │                         # фан-аут в `stream-event`; хук для уведомлений
@@ -77,7 +77,7 @@ slonopotam/
         │   └── notify.rs             # desktop-уведомления из WS-событий
         └── commands/                 # тонкие #[tauri::command]-фасады по доменам
             ├── accounts.rs  timelines.rs  statuses.rs  notifications.rs
-            ├── search.rs    settings.rs   streams.rs    ui.rs
+            ├── search.rs    settings.rs   streams.rs    ui.rs   media.rs
 └── frontend/                         # статика, ES-модули, без сборщика
     ├── index.html                    # каркас: #app + сайдбар + nav-stack + toast-layer
     ├── devmock.html / devmock.js     # браузерный мок IPC (проверка UI без Rust)
@@ -108,7 +108,8 @@ slonopotam/
         │   ├── status.js             # карточка поста: CW, вложения, действия, optimistic
         │   ├── actions-row (в status.js)  attachments.js  poll.js
         │   ├── notification.js       # таблица kind → {icon, text}
-        │   └── composer.js           # диалог создания поста: CW, видимость, счётчик
+        │   └── composer.js           # диалог создания поста: CW, видимость, счётчик,
+        │                             # медиа (pick → upload → alt-text → media_ids)
         └── dialogs/
             ├── new-account.js        # домен → instance info → authorize → ручной код
             └── settings.js           # live updates, фон, уведомления, видимость, Quit
@@ -130,7 +131,10 @@ slonopotam/
 | `timeline_fetch {kind, param?, maxId?, minId?}` | → `{items: Status[], nextLink}` |
 | `timeline_cache_fetch {kind, param?}` | → `Status[]` с диска (мгновенный первый рендер) |
 | `status_get {id}` | → `{ancestors, status, descendants}` для треда |
-| `status_create {params}` / `status_delete {id}` | |
+| `status_create {params}` / `status_delete {id}` | params: status, spoilerText, visibility, inReplyToId, language, **mediaIds[]** |
+| `media_upload {path, description?}` | → `Attachment`; Rust читает файл и льёт multipart в `POST /api/v1/media` |
+| `media_update {id, description}` | → `Attachment`; alt-текст (`PUT /api/v1/media/{id}`) |
+| `plugin:dialog\|open {options}` | нативный файловый пикер (плагин dialog, без своей обёртки) |
 | `status_favourite/reblog/bookmark {id, on}` | → обновлённый `Status` |
 | `notifications_list {page?}` / `notifications_mark_read()` | |
 | `search {q, type?, resolve?}` | → `{accounts, statuses, hashtags}` |
@@ -227,6 +231,27 @@ AppImage-окружении, поэтому inline-`<video>`/`<audio>` не ис
 вкладок сбрасывает `style.display = ''`, и инлайн-стили при этом терялись
 (пропадала прокрутка). Классы — BEM-lite (`.status__content`).
 
+### 5.7 Медиа-вложения композера
+
+Пайплайн публикации медиа (как в Tuba, но по нашему IPC-контракту):
+
+1. **Pick**: фронт зовёт `plugin:dialog|open` (таури-плагин dialog,
+   `dialog:default` в capabilities) — нативный файловый пикер возвращает
+   только **пути**, байты через IPC не ходят.
+2. **Upload**: `media_upload {path}` — Rust читает файл, определяет MIME по
+   расширению (`endpoints/media.rs::mime_for_ext`, чужие типы отсекаются
+   локально) и льёт multipart в `POST /api/v1/media` своим клиентом с
+   таймаутом 600с (общий клиент — 30с, для видео мало). Ответ — `Attachment`
+   с `id`.
+3. **Alt-text**: кнопка ALT у каждой строки вложения → `media_update`
+   (`PUT /api/v1/media/{id}`) — описание можно править до публикации.
+4. **Post**: `status_create` получает `mediaIds[]` и дописывает их в форму
+   как `media_ids[]`. Удалённые из композера вложения инстанс сам
+  garbage-collect'ит (unused media TTL) — отдельного delete не нужно.
+
+v1-эндпоинт `/api/v1/media` понимает любой Mastodon-family бэкенд (у
+Pleroma/Akkoma нет v2), поэтому ветвления по бэкенду здесь нет.
+
 ---
 
 ## 6. Внешний вид
@@ -247,10 +272,13 @@ AppImage-окружении, поэтому inline-`<video>`/`<audio>` не ис
 ## 7. Безопасность
 
 - CSP без `unsafe-inline` (вся логика в модулях, никаких inline-обработчиков).
-- Capabilities: `core:default` + `opener:default` + `notification:default`.
+- Capabilities: `core:default` + `opener:default` + `notification:default` +
+  `dialog:default` (только выбор файлов для медиа-загрузки).
   **Никакого `shell`.** OAuth — с ручным кодом (`urn:ietf:wg:oauth:2.0:oob`),
   deep-link-протокол не регистрируется.
-- Токены никогда не покидают Rust: IPC отдаёт только id/uuid аккаунта.
+- Токены никогда не покидают Rust: IPC отдаёт только id/uuid аккаунта; при
+  загрузке медиа через IPC ходят только **пути** — байты читает и отправляет
+  Rust (`commands/media.rs`).
 - Файл аккаунтов — plaintext, но 0600 и только в app data dir (осознанный
   компромисс ради переживаемости сессии, см. §5.2); в кеш — только публичные статусы.
 - HTML постов санитизируется (`core/html.js`: allowlist тегов, `rel=noopener`,
@@ -271,7 +299,7 @@ AppImage-окружении, поэтому inline-`<video>`/`<audio>` не ис
    (не править `icon.ico` руками).
 5. `.desktop`-шаблон (`src-tauri/desktop-template.mustache`): только литеральные
    валидные значения — `appimagetool` падает на пустых/незарегистрированных полях.
-6. Тесты: `cargo test` (16 unit + 3 `#[ignore]` live-тестов против
+6. Тесты: `cargo test` (21 unit + 3 `#[ignore]` live-тестов против
    публичных инстансов); импорт-чекера фронтенда —
    `node frontend/scripts/check-imports.mjs`.
 
@@ -285,9 +313,9 @@ AppImage-окружении, поэтому inline-`<video>`/`<audio>` не ис
 | **M1 каркас+auth** | nav/split-view/toast, adwaita.css, OAuth (ручной код), keyring+файл, переключение аккаунтов, сайдбар | ✅ |
 | **M2 лента** | timeline.js + pagination + home/local/federated, карточка status + optimistic-действия, html.js | ✅ |
 | **M3 стриминг+уведомления** | streams hub, очередь новых постов, notifications, бейджи, mark_read | ✅ |
-| **M4 композер** | create/delete, CW, visibility | ✅ (медиа-upload, completion — позже) |
+| **M4 композер** | create/delete, CW, visibility, **медиа-upload + alt-text** | ✅ |
 | **M5 профиль/поиск/тред** | profile + relationship, thread-дерево, search, хэштеги | ✅ (explore/media-viewer — позже) |
 | **M5.5 фон+иконки** | background mode, desktop-уведомления, single-instance, слон-иконка | ✅ |
-| **M6 дальше** | conversations, lists, drafts/scheduled, translations, фильтры, media-upload, темы, реакции-picker | |
+| **M6 дальше** | conversations, lists, drafts/scheduled, translations, фильтры, темы, реакции-picker | |
 
 Каждый milestone — рабочий релиз (AppImage/deb/MSI/DMG через CI).

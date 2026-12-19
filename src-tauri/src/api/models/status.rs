@@ -177,4 +177,27 @@ pub struct NewStatus {
     pub visibility: Option<String>,
     pub in_reply_to_id: Option<String>,
     pub language: Option<String>,
+    /// Ids of already-uploaded attachments (`POST /api/v1/media`).
+    pub media_ids: Option<Vec<String>>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn new_status_accepts_camel_case_media_ids() {
+        let ns: NewStatus = serde_json::from_str(
+            r#"{ "status": "hi", "mediaIds": ["1", "2"] }"#,
+        )
+        .expect("parses");
+        assert_eq!(ns.media_ids.unwrap(), vec!["1".to_string(), "2".to_string()]);
+    }
+
+    #[test]
+    fn new_status_media_ids_optional() {
+        let ns: NewStatus =
+            serde_json::from_str(r#"{ "status": "hi" }"#).expect("parses");
+        assert!(ns.media_ids.is_none());
+    }
 }

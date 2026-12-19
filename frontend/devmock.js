@@ -138,6 +138,21 @@ function aliceAcc() {
 }
 let bookmarks = new Set([stCard.id]);
 
+// ---------- media mock ----------
+let mockMediaSeq = 0;
+const mockMedia = new Map(); // attachment id -> Attachment
+const MOCK_PICKS = [
+  ['/mock/photos/sunset.jpg', '/mock/photos/cat.png'],
+  ['/mock/clips/ride.mp4'],
+  ['/mock/audio/track.mp3'],
+];
+let mockPickRound = 0;
+const MOCK_KIND_BY_EXT = {
+  jpg: 'image', jpeg: 'image', png: 'image', gif: 'image', webp: 'image', heic: 'image', avif: 'image', svg: 'image',
+  mp4: 'video', m4v: 'video', webm: 'video', ogv: 'video', mov: 'video', avi: 'video',
+  mp3: 'audio', ogg: 'audio', oga: 'audio', opus: 'audio', wav: 'audio', flac: 'audio', m4a: 'audio', aac: 'audio',
+};
+
 const listeners = new Set();
 const emit = (payload) => { for (const cb of listeners) cb({ payload }); };
 
@@ -205,7 +220,12 @@ const handlers = {
     };
   },
   status_create: ({ params: p }) => {
-    const s = mkStatus({ content: `<p>${(p.status || '').replace(/\n/g, '<br/>')}</p>`, spoilerText: p.spoilerText || '', visibility: p.visibility || 'public' });
+    const attachments = (p.mediaIds ?? []).map((id) => mockMedia.get(id)).filter(Boolean);
+    const s = mkStatus({
+      content: `<p>${(p.status || '').replace(/\n/g, '<br/>')}</p>`,
+      spoilerText: p.spoilerText || '', visibility: p.visibility || 'public',
+      mediaAttachments: attachments.map(clone),
+    });
     statuses.set(s.id, s); homePage1.unshift(s);
     return s;
   },
@@ -230,6 +250,29 @@ const handlers = {
       return s.poll;
     }
     return null;
+  },
+
+  // media: the file picker (dialog plugin) cycles through fake picks;
+  // uploads become mock attachments with SVG previews.
+  'plugin:dialog|open': () => clone(MOCK_PICKS[mockPickRound++ % MOCK_PICKS.length]),
+  media_upload: ({ path }) => {
+    const ext = (path.split('.').pop() ?? '').toLowerCase();
+    const kind = MOCK_KIND_BY_EXT[ext] ?? 'image';
+    const id = `mock-m${++mockMediaSeq}`;
+    const label = path.split('/').pop();
+    const a = {
+      id, kind,
+      url: `https://mockstodon.example/media/${id}`,
+      previewUrl: kind === 'image' ? svgPhoto(label, '#2563eb') : (kind === 'video' ? svgPhoto(label, '#dc2626') : ''),
+      remoteUrl: null, description: null, blurhash: null,
+    };
+    mockMedia.set(id, a);
+    return a;
+  },
+  media_update: ({ id, description }) => {
+    const a = mockMedia.get(id);
+    if (a) a.description = description || null;
+    return a ?? { id, kind: 'image', url: '', previewUrl: '', description };
   },
 
   notifications_fetch: () => ({ items: notifications, page: { next: null, prev: null } }),

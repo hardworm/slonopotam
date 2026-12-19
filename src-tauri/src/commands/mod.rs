@@ -2,6 +2,7 @@
 //! §3.2: business logic lives in `net::endpoints`, never here).
 
 pub mod accounts;
+pub mod media;
 pub mod notifications;
 pub mod search;
 pub mod settings;

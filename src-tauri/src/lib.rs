@@ -26,6 +26,9 @@ pub fn run() {
         }))
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_notification::init())
+        // Native file picker for composer media uploads (paths only — the
+        // bytes are read and sent by Rust, see commands/media.rs).
+        .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             let data_dir = app.path().app_data_dir()?;
             std::fs::create_dir_all(&data_dir)?;
@@ -69,6 +72,8 @@ pub fn run() {
             commands::statuses::status_mute_conversation,
             commands::statuses::status_react,
             commands::statuses::poll_vote,
+            commands::media::media_upload,
+            commands::media::media_update,
             commands::notifications::notifications_fetch,
             commands::notifications::notifications_mark_read,
             commands::search::search_all,
